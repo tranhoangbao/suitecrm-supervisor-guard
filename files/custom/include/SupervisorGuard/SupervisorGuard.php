@@ -1,13 +1,24 @@
 <?php
 /**
- * Supervisor = user admin SuiteCRM (is_admin = 1) nhưng bị ẩn và chặn
- * các công cụ quản trị kỹ thuật (Studio, Module Builder, Repair, Upgrade,
- * Schedulers, Connectors, Backup, Developer Tools...).
+ * Supervisor Guard for SuiteCRM 7
  *
- * Cách nhận diện Supervisor: user admin có gán Role tên "Supervisor"
- * (đổi tên trong config_override.php: $sugar_config['supervisor_role_name']).
- * Nếu hệ thống của bạn đánh dấu Supervisor theo cách khác (custom field,
- * user_name...), chỉ cần sửa hàm isSupervisorId() bên dưới.
+ * A "Supervisor" is a SuiteCRM administrator (is_admin = 1) who is also a
+ * member of the "Supervisor" ACL role. Supervisors keep admin rights for
+ * users, roles and system settings, but:
+ *   - technical administration tools are hidden from the Admin page and
+ *     blocked by URL (HTTP 403);
+ *   - they cannot create, edit, delete or reset passwords of administrators;
+ *   - they cannot remove anybody from the Supervisor role.
+ *
+ * The role name can be changed in config_override.php:
+ *   $sugar_config['supervisor_role_name'] = 'My role';
+ * To identify supervisors differently (custom field, user name...), change
+ * isSupervisorId().
+ *
+ * User-facing texts live in the application language files
+ * (LBL_SG_* keys); English fallbacks are in self::$defaultStrings.
+ *
+ * @license AGPL-3.0-or-later
  */
 if (!defined('sugarEntry') || !sugarEntry) {
     die('Not A Valid Entry Point');
@@ -15,9 +26,11 @@ if (!defined('sugarEntry') || !sugarEntry) {
 
 class SupervisorGuard
 {
-    /* ---------- Trang Quản trị: những gì bị ẩn ---------- */
+    /* ================================================================
+     *  Configuration
+     * ================================================================ */
 
-    /** Ẩn nguyên nhóm (theo nhãn tiêu đề nhóm trong adminpaneldefs.php). */
+    /** Admin page groups hidden entirely (group title label in adminpaneldefs.php). */
     public static $hiddenGroups = [
         'LBL_ADMIN_TOOLS_TITLE', // Admin Tools: Repair, Backups, Diagnostic, Import, Module Loader, Upgrade Wizard
         'LBL_STUDIO_TITLE',      // Developer Tools: Studio, iFrames, Rename Tabs, Module Builder, Dropdown Editor, Workflow
@@ -25,43 +38,104 @@ class SupervisorGuard
         'LBL_EMAIL_TITLE',       // Email: Email Settings, Campaign Email, Inbound/Outbound mailboxes, External OAuth, Email Queue
     ];
 
-    /** Ẩn từng mục lẻ trong các nhóm còn lại (key trong $admin_option_defs). */
+    /** Single Admin page items hidden in the remaining groups (keys of $admin_option_defs). */
     public static $hiddenItems = [
         'scheduler',            // Schedulers
         'connector_settings',   // Connectors
-        'configure_group_tabs', // dùng Studio wizard
+        'configure_group_tabs', // uses the Studio wizard
         'elastic_search',       // Elasticsearch
         'oauth2_clients',       // OAuth2 Clients & Tokens (API)
         'oauth_keys',           // OAuth Keys (API)
     ];
 
-    /* ---------- Chặn truy cập trực tiếp qua URL ---------- */
-
-    /** Chặn toàn bộ các module này. */
+    /** Modules blocked entirely for supervisors. */
     public static $blockedModules = [
         'ModuleBuilder', 'Studio', 'UpgradeWizard', 'Schedulers', 'SchedulersJobs',
         'Connectors', 'iFrames', 'OAuth2Clients', 'OAuth2Tokens', 'OAuthKeys', 'OAuthTokens',
         'EmailMan', 'ExternalOAuthProvider', 'Releases',
     ];
 
-    /** Chặn action cụ thể của các module khác (module => regex action). */
+    /** Specific actions blocked in other modules (module => action regex). */
     public static $blockedModuleActions = [
         'SugarFeed'               => '/^AdminSettings$/i',
         'Configurator'            => '/^historyContactsEmails$/i',
-        // Chỉ chặn trang danh sách quản trị; user vẫn tự cấu hình hộp thư cá nhân được
+        // Only the admin list pages; users can still set up their personal mail accounts.
         'InboundEmail'            => '/^index$/i',
         'OutboundEmailAccounts'   => '/^index$/i',
         'ExternalOAuthConnection' => '/^index$/i',
     ];
 
-    /** Chặn các action của module Administration khớp regex này. */
+    /** Administration module actions blocked for supervisors. */
     public static $blockedAdminActionRegex =
         '/^(Upgrade|UpgradeWizard|UpgradeAccess|Backups?|Diagnostic|Repair|Rebuild|QuickRepair|callRebuild|ExpandDatabase|ElasticSearch|RepairXSS|DisplayWarnings|UnifiedSearchAdvanced|BusinessHours|AOPAdmin|AOSAdmin|CalendarSyncSettings|ConfigureTabs|SaveTabs)/i';
 
-    /* ------------------------------------------------------------------ */
+    /** Value used by the "Supervisor" option of the User Type dropdown. */
+    const SUPERVISOR_TYPE_KEY = 'SGT_Supervisor';
+
+    /** English fallbacks, used when the language extension is not loaded. */
+    public static $defaultStrings = [
+        'LBL_SG_ACCESS_DENIED'      => 'Access denied',
+        'LBL_SG_DENY_TOOLS'         => 'Supervisor accounts cannot use this technical administration tool.',
+        'LBL_SG_DENY_ADMIN_URL'     => 'Supervisors cannot edit, change the password of, or delete administrator accounts.',
+        'LBL_SG_DENY_EDIT_ADMIN'    => 'Supervisors cannot edit administrator accounts.',
+        'LBL_SG_DENY_GRANT_ADMIN'   => 'Supervisors cannot create administrators or grant administrator rights.',
+        'LBL_SG_DENY_DELETE_ADMIN'  => 'Supervisors cannot delete administrator accounts, including their own.',
+        'LBL_SG_DENY_EDIT_ROLE'     => 'Supervisors cannot modify the "%s" role.',
+        'LBL_SG_DENY_DELETE_ROLE'   => 'Supervisors cannot delete the "%s" role.',
+        'LBL_SG_DENY_REMOVE_ROLE'   => 'Supervisors cannot remove users from the "%s" role.',
+        'LBL_SG_BACK'               => 'Back',
+        'LBL_SG_ADMIN_HOME'         => 'Back to Administration',
+        'LBL_SG_USER_TYPE'          => 'Supervisor',
+        'LBL_SG_USER_TYPE_DESC'     => 'Restricted administrator: has admin rights but cannot use technical tools (Studio, Repair, Module Loader...) or modify administrator accounts.',
+        'LBL_SG_ROLE_DESC'          => 'Marks restricted administrators (Supervisor Guard).',
+    ];
+
+    /* ================================================================
+     *  Helpers
+     * ================================================================ */
 
     private static $cache = [];
+    private static $adminCache = [];
+    private static $langStrings = null;
+    /** null = form did not send a user type; 1 = Supervisor chosen; 0 = Administrator / Regular user chosen. */
+    private static $requestedSupervisorFlag = null;
 
+    /** Translated text for a LBL_SG_* key; extra arguments are passed to sprintf(). */
+    public static function t($key, ...$args)
+    {
+        $text = null;
+        if (isset($GLOBALS['app_strings'][$key])) {
+            $text = $GLOBALS['app_strings'][$key];
+        } else {
+            if (self::$langStrings === null) {
+                self::$langStrings = [];
+                $lang = $_SESSION['authenticated_user_language']
+                    ?? $GLOBALS['current_language']
+                    ?? $GLOBALS['sugar_config']['default_language']
+                    ?? 'en_us';
+                if (function_exists('return_application_language')) {
+                    try {
+                        $strings = return_application_language($lang);
+                        if (is_array($strings)) {
+                            self::$langStrings = $strings;
+                        }
+                    } catch (\Throwable $e) {
+                        // fall back to English
+                    }
+                }
+            }
+            $text = self::$langStrings[$key] ?? self::$defaultStrings[$key] ?? $key;
+        }
+        return $args ? vsprintf($text, $args) : $text;
+    }
+
+    public static function supervisorRoleName()
+    {
+        return !empty($GLOBALS['sugar_config']['supervisor_role_name'])
+            ? $GLOBALS['sugar_config']['supervisor_role_name'] : 'Supervisor';
+    }
+
+    /** Is this user an administrator with the Supervisor role? */
     public static function isSupervisorId($userId)
     {
         if (empty($userId)) {
@@ -71,15 +145,12 @@ class SupervisorGuard
             return self::$cache[$userId];
         }
         $db = DBManagerFactory::getInstance();
-        $roleName = !empty($GLOBALS['sugar_config']['supervisor_role_name'])
-            ? $GLOBALS['sugar_config']['supervisor_role_name'] : 'Supervisor';
-
         $sql = "SELECT u.id FROM users u
                   JOIN acl_roles_users aru ON aru.user_id = u.id AND aru.deleted = 0
                   JOIN acl_roles r ON r.id = aru.role_id AND r.deleted = 0
                  WHERE u.id = " . $db->quoted($userId) . "
                    AND u.deleted = 0 AND u.is_admin = 1
-                   AND r.name = " . $db->quoted($roleName);
+                   AND r.name = " . $db->quoted(self::supervisorRoleName());
         $row = $db->fetchOne($sql);
 
         return self::$cache[$userId] = !empty($row);
@@ -90,7 +161,74 @@ class SupervisorGuard
         return !empty($user) && !empty($user->id) && self::isSupervisorId($user->id);
     }
 
-    /** Lọc $admin_group_header (gọi từ extension Administration). */
+    /** Is this user an administrator? Read from the database, not from a bean. */
+    public static function isAdminId($userId)
+    {
+        if (empty($userId)) {
+            return false;
+        }
+        if (!isset(self::$adminCache[$userId])) {
+            $db = DBManagerFactory::getInstance();
+            $v = $db->getOne('SELECT is_admin FROM users WHERE deleted = 0 AND id = ' . $db->quoted($userId));
+            self::$adminCache[$userId] = !empty($v);
+        }
+        return self::$adminCache[$userId];
+    }
+
+    public static function isSupervisorRoleId($roleId)
+    {
+        if (empty($roleId)) {
+            return false;
+        }
+        $db = DBManagerFactory::getInstance();
+        $name = $db->getOne('SELECT name FROM acl_roles WHERE id = ' . $db->quoted($roleId));
+        return $name === self::supervisorRoleName();
+    }
+
+    private static function currentSupervisorId()
+    {
+        $id = '';
+        if (!empty($GLOBALS['current_user']->id)) {
+            $id = $GLOBALS['current_user']->id;
+        } elseif (!empty($_SESSION['authenticated_user_id'])) {
+            $id = $_SESSION['authenticated_user_id'];
+        }
+        return ($id && self::isSupervisorId($id)) ? $id : '';
+    }
+
+    /** Stop the request with HTTP 403 and a short message. */
+    public static function deny($message, $logDetail = '')
+    {
+        $uid = $_SESSION['authenticated_user_id'] ?? '?';
+        if (!empty($GLOBALS['log'])) {
+            $GLOBALS['log']->security("SupervisorGuard: blocked user $uid - $logDetail");
+        }
+        $isAjax = !empty($_REQUEST['to_pdf']) || !empty($_REQUEST['sugar_body_only'])
+            || (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest')
+            || (($_REQUEST['action'] ?? '') === 'saveHTMLField');
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        $h = function ($s) {
+            return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+        };
+        if ($isAjax) {
+            echo self::t('LBL_SG_ACCESS_DENIED') . ': ' . $message;
+        } else {
+            echo '<!DOCTYPE html><meta charset="utf-8"><title>' . $h(self::t('LBL_SG_ACCESS_DENIED')) . '</title>'
+               . '<div style="font-family:sans-serif;max-width:560px;margin:80px auto;text-align:center">'
+               . '<h2>' . $h(self::t('LBL_SG_ACCESS_DENIED')) . '</h2>'
+               . '<p>' . $h($message) . '</p>'
+               . '<p><a href="javascript:history.back()">' . $h(self::t('LBL_SG_BACK')) . '</a> · '
+               . '<a href="index.php?module=Administration&action=index">' . $h(self::t('LBL_SG_ADMIN_HOME')) . '</a></p></div>';
+        }
+        exit;
+    }
+
+    /* ================================================================
+     *  1) Admin page filter — called from the Administration extension
+     * ================================================================ */
+
     public static function filterAdminPanel(array $groups)
     {
         foreach ($groups as $g => $group) {
@@ -122,85 +260,7 @@ class SupervisorGuard
     }
 
     /* ================================================================
-     *  Tiện ích
-     * ================================================================ */
-
-    private static $adminCache = [];
-
-    const SUPERVISOR_TYPE_KEY = 'SGT_Supervisor';
-    /** null = form không gửi loại user; 1 = chọn Supervisor; 0 = chọn Admin/User thường. */
-    private static $requestedSupervisorFlag = null;
-
-    /** User (theo id) có phải admin không — đọc thẳng DB, không phụ thuộc bean. */
-    public static function isAdminId($userId)
-    {
-        if (empty($userId)) {
-            return false;
-        }
-        if (!isset(self::$adminCache[$userId])) {
-            $db = DBManagerFactory::getInstance();
-            $v = $db->getOne('SELECT is_admin FROM users WHERE deleted = 0 AND id = ' . $db->quoted($userId));
-            self::$adminCache[$userId] = !empty($v);
-        }
-        return self::$adminCache[$userId];
-    }
-
-    public static function supervisorRoleName()
-    {
-        return !empty($GLOBALS['sugar_config']['supervisor_role_name'])
-            ? $GLOBALS['sugar_config']['supervisor_role_name'] : 'Supervisor';
-    }
-
-    public static function isSupervisorRoleId($roleId)
-    {
-        if (empty($roleId)) {
-            return false;
-        }
-        $db = DBManagerFactory::getInstance();
-        $name = $db->getOne('SELECT name FROM acl_roles WHERE id = ' . $db->quoted($roleId));
-        return $name === self::supervisorRoleName();
-    }
-
-    private static function currentSupervisorId()
-    {
-        $id = '';
-        if (!empty($GLOBALS['current_user']->id)) {
-            $id = $GLOBALS['current_user']->id;
-        } elseif (!empty($_SESSION['authenticated_user_id'])) {
-            $id = $_SESSION['authenticated_user_id'];
-        }
-        return ($id && self::isSupervisorId($id)) ? $id : '';
-    }
-
-    /** Dừng request, trả trang/thông báo 403. */
-    public static function deny($message, $logDetail = '')
-    {
-        $uid = $_SESSION['authenticated_user_id'] ?? '?';
-        if (!empty($GLOBALS['log'])) {
-            $GLOBALS['log']->security("SupervisorGuard: chặn user $uid — $message $logDetail");
-        }
-        $isAjax = !empty($_REQUEST['to_pdf']) || !empty($_REQUEST['sugar_body_only'])
-            || (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest')
-            || (($_REQUEST['action'] ?? '') === 'saveHTMLField');
-        if (!headers_sent()) {
-            http_response_code(403);
-        }
-        $msg = htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
-        if ($isAjax) {
-            echo 'Không có quyền: ' . $message;
-        } else {
-            echo '<!DOCTYPE html><meta charset="utf-8"><title>Không có quyền</title>'
-               . '<div style="font-family:sans-serif;max-width:560px;margin:80px auto;text-align:center">'
-               . '<h2>Không có quyền truy cập</h2>'
-               . '<p>' . $msg . '</p>'
-               . '<p><a href="javascript:history.back()">Quay lại</a> · '
-               . '<a href="index.php?module=Administration&action=index">Về trang Quản trị</a></p></div>';
-        }
-        exit;
-    }
-
-    /* ================================================================
-     *  1) Chặn URL — application hook after_session_start
+     *  2) URL guard — application hook after_session_start
      * ================================================================ */
 
     public function guard($event, $arguments)
@@ -208,11 +268,13 @@ class SupervisorGuard
         if (empty($_SESSION['authenticated_user_id'])) {
             return;
         }
-        $actorIsSupervisor = self::isSupervisorId($_SESSION['authenticated_user_id']);
+        $selfId = $_SESSION['authenticated_user_id'];
+        $actorIsSupervisor = self::isSupervisorId($selfId);
+        $module = $_REQUEST['module'] ?? '';
+        $action = $_REQUEST['action'] ?? '';
 
-        // Loại user "Supervisor" trong dropdown: đổi về Administrator trước khi Users/Save xử lý
-        if (($_REQUEST['module'] ?? '') === 'Users' && ($_REQUEST['action'] ?? '') === 'Save'
-            && !empty($_POST['sgt_usertype_form'])) {
+        // "Supervisor" user type: turn it into Administrator before Users/Save runs.
+        if ($module === 'Users' && $action === 'Save' && !empty($_POST['sgt_usertype_form'])) {
             if (($_POST['UserType'] ?? '') === self::SUPERVISOR_TYPE_KEY) {
                 $_POST['UserType'] = $_REQUEST['UserType'] = 'Administrator';
                 self::$requestedSupervisorFlag = 1;
@@ -224,19 +286,16 @@ class SupervisorGuard
         if (!$actorIsSupervisor) {
             return;
         }
-        $selfId = $_SESSION['authenticated_user_id'];
-        $module = $_REQUEST['module'] ?? '';
-        $action = $_REQUEST['action'] ?? '';
 
-        // Công cụ kỹ thuật
+        // Technical tools
         if (in_array($module, self::$blockedModules, true)
             || ($module === 'Administration' && preg_match(self::$blockedAdminActionRegex, $action))
             || ($module === 'Import' && ($_REQUEST['import_module'] ?? '') === 'Administration')
             || (isset(self::$blockedModuleActions[$module]) && preg_match(self::$blockedModuleActions[$module], $action))) {
-            self::deny('Tài khoản Supervisor không được dùng công cụ quản trị kỹ thuật này.', "module=$module action=$action");
+            self::deny(self::t('LBL_SG_DENY_TOOLS'), "module=$module action=$action");
         }
 
-        // Thao tác ghi lên user admin khác (sửa, đổi/gửi mật khẩu, xóa)
+        // Write actions on other administrator accounts
         if (in_array($module, ['Users', 'Employees'], true)
             && preg_match('/^(EditView|Save|GeneratePassword|ChangePassword|Delete|SetTimezone|Wizard|SaveTimezone|resetPreferences|reassignUserRecords)$/i', $action)) {
             $ids = [];
@@ -248,14 +307,14 @@ class SupervisorGuard
             foreach ($ids as $id) {
                 $id = trim($id);
                 if ($id !== '' && $id !== $selfId && self::isAdminId($id)) {
-                    self::deny('Supervisor không được sửa, đổi mật khẩu hoặc xóa tài khoản admin.', "module=$module action=$action record=$id");
+                    self::deny(self::t('LBL_SG_DENY_ADMIN_URL'), "module=$module action=$action record=$id");
                 }
             }
         }
     }
 
     /* ================================================================
-     *  2) Users / Employees — before_save, before_delete
+     *  3) Users / Employees — before_save, before_delete
      * ================================================================ */
 
     public function userBeforeSave($bean, $event, $arguments)
@@ -269,13 +328,13 @@ class SupervisorGuard
         $willBeAdmin = !empty($bean->is_admin) && $bean->is_admin !== '0';
 
         if ($bean->id === $selfId) {
-            return; // tự sửa hồ sơ của chính mình: cho phép
+            return; // editing their own profile is allowed
         }
         if ($wasAdmin) {
-            self::deny('Supervisor không được sửa tài khoản admin.', 'record=' . $bean->id);
+            self::deny(self::t('LBL_SG_DENY_EDIT_ADMIN'), 'edit admin record=' . $bean->id);
         }
         if ($willBeAdmin) {
-            self::deny('Supervisor không được tạo hoặc cấp quyền admin cho user.', 'record=' . ($bean->id ?: 'new'));
+            self::deny(self::t('LBL_SG_DENY_GRANT_ADMIN'), 'grant admin record=' . ($bean->id ?: 'new'));
         }
     }
 
@@ -286,12 +345,12 @@ class SupervisorGuard
             return;
         }
         if ($bean->id === $selfId || self::isAdminId($bean->id)) {
-            self::deny('Supervisor không được xóa tài khoản admin (kể cả chính mình).', 'record=' . $bean->id);
+            self::deny(self::t('LBL_SG_DENY_DELETE_ADMIN'), 'delete admin record=' . $bean->id);
         }
     }
 
     /* ================================================================
-     *  3) Bảo vệ Role "Supervisor" — không cho tự gỡ để thành admin đầy đủ
+     *  4) Protect the Supervisor role
      * ================================================================ */
 
     public function roleBeforeSave($bean, $event, $arguments)
@@ -302,7 +361,7 @@ class SupervisorGuard
         $oldName = $bean->fetched_row['name'] ?? '';
         $role = self::supervisorRoleName();
         if ($oldName === $role || $bean->name === $role) {
-            self::deny("Supervisor không được sửa Role \"$role\".", 'role=' . $bean->id);
+            self::deny(self::t('LBL_SG_DENY_EDIT_ROLE', $role), 'edit role=' . $bean->id);
         }
     }
 
@@ -312,11 +371,11 @@ class SupervisorGuard
             return;
         }
         if (self::isSupervisorRoleId($bean->id)) {
-            self::deny('Supervisor không được xóa Role "' . self::supervisorRoleName() . '".', 'role=' . $bean->id);
+            self::deny(self::t('LBL_SG_DENY_DELETE_ROLE', self::supervisorRoleName()), 'delete role=' . $bean->id);
         }
     }
 
-    /** before_relationship_delete trên Users và ACLRoles. */
+    /** before_relationship_delete on Users and ACLRoles. */
     public function relBeforeDelete($bean, $event, $arguments)
     {
         if (!self::currentSupervisorId()) {
@@ -329,15 +388,15 @@ class SupervisorGuard
             $roleId = $arguments['related_id'] ?? '';
         }
         if ($roleId && self::isSupervisorRoleId($roleId)) {
-            self::deny('Supervisor không được gỡ user khỏi Role "' . self::supervisorRoleName() . '".', 'role=' . $roleId);
+            self::deny(self::t('LBL_SG_DENY_REMOVE_ROLE', self::supervisorRoleName()), 'remove from role=' . $roleId);
         }
     }
 
     /* ================================================================
-     *  4) Loại user "Supervisor" trong dropdown User Type
+     *  5) "Supervisor" option in the User Type dropdown
      * ================================================================ */
 
-    /** Application hook after_ui_frame: chèn option "Supervisor" vào form sửa user. */
+    /** Application hook after_ui_frame: add the option to the user edit form. */
     public function injectUserTypeOption($event, $arguments)
     {
         if (($_REQUEST['module'] ?? '') !== 'Users' || ($_REQUEST['action'] ?? '') !== 'EditView'
@@ -347,13 +406,12 @@ class SupervisorGuard
         }
         $record = $_REQUEST['record'] ?? '';
         $cfg = [
-            'key'       => self::SUPERVISOR_TYPE_KEY,
-            'label'     => 'Supervisor',
-            'desc'      => 'Quản trị viên giới hạn: có quyền admin nhưng không dùng công cụ kỹ thuật '
-                         . '(Studio, Repair, Module Loader…) và không sửa được tài khoản admin.',
-            'isSup'     => $record !== '' && self::isSupervisorId($record),
-            'actorSup'  => self::isSupervisor($GLOBALS['current_user']),
-            'self'      => $record !== '' && $record === $GLOBALS['current_user']->id,
+            'key'      => self::SUPERVISOR_TYPE_KEY,
+            'label'    => self::t('LBL_SG_USER_TYPE'),
+            'desc'     => self::t('LBL_SG_USER_TYPE_DESC'),
+            'isSup'    => $record !== '' && self::isSupervisorId($record),
+            'actorSup' => self::isSupervisor($GLOBALS['current_user']),
+            'self'     => $record !== '' && $record === $GLOBALS['current_user']->id,
         ];
         $json = json_encode($cfg, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
         echo <<<HTML
@@ -367,7 +425,7 @@ class SupervisorGuard
     var form = sel.form;
     var adminOpt = sel.querySelector('option[value="Administrator"]');
 
-    // Supervisor đang sửa user khác: không cho chọn Admin
+    // A supervisor editing another user may not choose Administrator.
     if (cfg.actorSup) {
       if (adminOpt && !cfg.self && sel.value !== 'Administrator') adminOpt.remove();
       return;
@@ -386,7 +444,7 @@ class SupervisorGuard
 
     function refresh() {
       if (sel.value !== cfg.key) return;
-      // Áp dụng các xử lý giao diện của loại Administrator, rồi giữ hiển thị Supervisor
+      // Apply the Administrator UI behaviour, then show Supervisor again.
       if (typeof window.user_status_display === 'function') {
         sel.value = 'Administrator';
         try { window.user_status_display(sel); } catch (e) {}
@@ -405,7 +463,7 @@ class SupervisorGuard
 HTML;
     }
 
-    /** Users after_save: đồng bộ Role "Supervisor" theo loại user đã chọn. */
+    /** Users after_save: add or remove the Supervisor role according to the chosen user type. */
     public function userAfterSave($bean, $event, $arguments)
     {
         if (self::$requestedSupervisorFlag === null || empty($bean->id)
@@ -417,7 +475,7 @@ HTML;
         if (empty($roleId)) {
             $role = BeanFactory::newBean('ACLRoles');
             $role->name = self::supervisorRoleName();
-            $role->description = 'Đánh dấu user admin bị giới hạn (Supervisor Guard).';
+            $role->description = self::t('LBL_SG_ROLE_DESC');
             $roleId = $role->save();
         }
         $uid = $db->quoted($bean->id);

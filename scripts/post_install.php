@@ -3,6 +3,7 @@ if (!defined('sugarEntry') || !sugarEntry) {
     die('Not A Valid Entry Point');
 }
 
+/** Create the "Supervisor" ACL role if it does not exist yet. */
 function post_install()
 {
     global $sugar_config;
@@ -13,15 +14,15 @@ function post_install()
     if (empty($exists)) {
         $role = BeanFactory::newBean('ACLRoles');
         $role->name = $name;
-        $role->description = 'Đánh dấu user admin bị giới hạn công cụ quản trị kỹ thuật (Supervisor Guard).';
+        $role->description = 'Marks restricted administrators (Supervisor Guard).';
         $role->save();
-        echo "Đã tạo Role \"$name\". Gán Role này cho các user admin là Supervisor.<br>";
+        echo 'Created role "' . htmlspecialchars($name) . '". Assign it to administrators who should be supervisors.<br>';
     } else {
-        echo "Role \"$name\" đã có sẵn.<br>";
+        echo 'Role "' . htmlspecialchars($name) . '" already exists.<br>';
     }
 
     if (function_exists('sugar_cache_reset')) {
         sugar_cache_reset();
     }
-    echo 'Supervisor Guard đã cài xong.<br>';
+    echo 'Supervisor Guard installed.<br>';
 }

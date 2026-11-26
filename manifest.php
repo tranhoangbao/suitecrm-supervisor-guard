@@ -3,10 +3,10 @@ $manifest = [
     'acceptable_sugar_versions' => ['regex_matches' => ['6\\.5\\..*']],
     'acceptable_sugar_flavors'  => ['CE'],
     'name'             => 'Supervisor Guard',
-    'description'      => 'Ẩn và chặn các công cụ quản trị kỹ thuật (Studio, Module Builder, Repair, Upgrade, Schedulers, Connectors, Backup, Developer Tools) và không cho sửa/xóa/cấp quyền admin, không cho tự gỡ Role, với user admin có Role "Supervisor". Thêm loại user Supervisor trong form user.',
+    'description'      => 'Restricted "Supervisor" administrator for SuiteCRM 7: hides and blocks technical admin tools, protects administrator accounts, adds a Supervisor user type. / Admin giới hạn "Supervisor": ẩn và chặn công cụ quản trị kỹ thuật, bảo vệ tài khoản admin.',
     'author'           => 'Trần Hoàng Bảo',
     'published_date'   => '2026-11-26',
-    'version'          => '1.1.1',
+    'version'          => '1.2.0',
     'type'             => 'module',
     'is_uninstallable' => true,
     'remove_tables'    => 'prompt',
@@ -19,6 +19,10 @@ $installdefs = [
             'from' => '<basepath>/files/custom/include/SupervisorGuard/SupervisorGuard.php',
             'to'   => 'custom/include/SupervisorGuard/SupervisorGuard.php',
         ],
+    ],
+    'language' => [
+        ['from' => '<basepath>/files/language/en_us.lang.php', 'to_module' => 'application', 'language' => 'en_us'],
+        ['from' => '<basepath>/files/language/vi_VN.lang.php', 'to_module' => 'application', 'language' => 'vi_VN'],
     ],
     'administration' => [
         ['from' => '<basepath>/files/admin/zz_supervisor_filter.php'],

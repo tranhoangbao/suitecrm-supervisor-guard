@@ -1,110 +1,125 @@
-# Supervisor Guard cho SuiteCRM 7
+# Supervisor Guard for SuiteCRM 7
 
-Gói cài qua **Module Loader** của SuiteCRM 7.x, tạo loại user **Supervisor**: một tài khoản admin bị giới hạn. Supervisor vẫn có quyền admin để quản lý user, role, security group và cấu hình hệ thống, nhưng **không dùng được các công cụ quản trị kỹ thuật** và **không động được vào tài khoản admin khác**.
+**English** · [Tiếng Việt](README.vi.md)
 
-> **English summary:** Module Loader package for SuiteCRM 7.x that adds a restricted administrator type, *Supervisor*. Supervisors keep admin rights for users, roles and system settings, but technical tools (Studio, Module Builder, Repair, Module Loader, Upgrade, Schedulers, Connectors, Backups, Module Settings, Email settings) are hidden **and** blocked by URL. Supervisors cannot create, edit, delete or reset passwords of admin users, and cannot remove themselves from the Supervisor role. Admins pick "Supervisor" in the User Type dropdown; the user is saved as `is_admin = 1` and assigned the "Supervisor" role automatically.
+A **Module Loader** package for SuiteCRM 7.x that adds a **Supervisor** user type: a *restricted administrator*. Supervisors keep administrator rights to manage users, roles, security groups and system settings, but they **cannot use technical administration tools** and **cannot touch other administrator accounts**.
+
+Typical use: give an office manager or team lead the power to manage users and permissions, without letting them break the system with Studio, Module Builder, Repair or the Module Loader.
 
 ---
 
-## Tính năng
+## Features
 
-### 1. Trang Quản trị chỉ hiện các mục được phép
-Supervisor **không thấy** các mục sau:
+### 1. The Admin page shows only allowed sections
+Supervisors **do not see**:
 
-| Nhóm / mục bị ẩn | Gồm |
+| Hidden group / item | Contains |
 |---|---|
 | Admin Tools | Repair, Backups, Diagnostic, Import, Module Loader, Upgrade Wizard |
-| Developer Tools | Studio, Module Builder, Rename Tabs, Dropdown Editor, iFrames, Workflow Manager |
-| Module Settings | Activity Streams, Business Hours, AOP, Calendar Sync, Group Tabs, Connectors, Tabs & Subpanels, History Subpanel, Releases, AOS |
+| Developer Tools | Studio, Module Builder, Rename Modules, Dropdown Editor, iFrames, Workflow Manager |
+| Module Settings | Activity Streams, Business Hours, AOP, Calendar Sync, Group Tabs, Connectors, Display Modules & Subpanels, History Subpanel, Releases, AOS |
 | Email | Email Settings, Campaign Email, Inbound / Outbound mailboxes, External OAuth, Email Queue |
-| Mục lẻ | Schedulers, Elasticsearch, OAuth2 Clients, OAuth Keys |
+| Single items | Schedulers, Elasticsearch, OAuth2 Clients, OAuth Keys |
 
-Supervisor vẫn thấy: **Users & Authentication** (Users, Roles, Password, Security Groups), **Hệ thống** (System Settings, Currencies, Languages, Locale, PDF, Search, Themes) và **Google Suite**.
+Supervisors still see **Users & Authentication** (Users, Roles, Passwords, Security Groups), **System** (System Settings, Currencies, Languages, Locale, PDF, Search, Themes) and **Google Suite**.
 
-### 2. Chặn truy cập trực tiếp bằng URL
-Mọi URL tới các công cụ trên, ví dụ `index.php?module=ModuleBuilder&action=index&type=studio`, đều trả về **HTTP 403** kèm trang "Không có quyền truy cập", và lượt truy cập bị ghi vào `suitecrm.log` ở mức `security`.
+### 2. Direct URLs are blocked
+Every URL to the tools above, e.g. `index.php?module=ModuleBuilder&action=index&type=studio`, returns **HTTP 403** with an "Access denied" page. The attempt is written to `suitecrm.log` at `security` level.
 
-### 3. Bảo vệ tài khoản admin
-Supervisor **không thể**:
-- tạo user admin, hoặc nâng user thường lên admin;
-- mở form sửa, lưu, đổi hoặc gửi mật khẩu, xóa **user admin khác**;
-- xóa tài khoản của chính mình;
-- gỡ bất kỳ user nào, kể cả chính mình, khỏi Role **Supervisor**, hoặc sửa, đổi tên, xóa Role đó.
+### 3. Administrator accounts are protected
+Supervisors **cannot**:
+- create an administrator, or promote a regular user to administrator;
+- open the edit form of, save, change or send the password of, or delete **another administrator**;
+- delete their own account;
+- remove any user, including themselves, from the **Supervisor** role, or edit, rename or delete that role.
 
-Supervisor **vẫn có thể**: tạo, sửa, xóa user thường; xem chi tiết user admin; sửa hồ sơ của chính mình; quản lý các role khác.
+Supervisors **can still** create, edit and delete regular users; view administrator details; edit their own profile; manage other roles.
 
-### 4. Loại user "Supervisor" trong dropdown
-Trong form tạo/sửa user, dropdown **Loại người dùng** có thêm option **Supervisor**. Khi admin chọn option này:
-- user được lưu là admin (`is_admin = 1`);
-- user được tự động gán Role **Supervisor**.
+### 4. "Supervisor" in the User Type dropdown
+The user edit form gets a new **Supervisor** option in the **User Type** dropdown. When an administrator chooses it:
+- the user is saved as an administrator (`is_admin = 1`);
+- the user is added to the **Supervisor** role automatically.
 
-Nếu đổi user từ Supervisor sang Administrator hoặc User thường, Role Supervisor được tự động gỡ.
+Switching a user from Supervisor to Administrator or Regular User removes the role automatically.
+
+### 5. Multilingual
+All messages come from SuiteCRM language files and follow each user's language. Included: **English** (`en_us`) and **Vietnamese** (`vi_VN`). See [Adding a language](#adding-a-language).
 
 ---
 
-## Yêu cầu
-- SuiteCRM **7.x** (`sugar_version` 6.5.x), bản CE
-- PHP 7.4 trở lên
+## Requirements
+- SuiteCRM **7.x** (`sugar_version` 6.5.x), Community Edition
+- PHP 7.4 or later
 
-## Cài đặt
-1. Tải file `SupervisorGuard_x.y.z.zip` từ mục [Releases](../../releases), hoặc tự build (xem bên dưới).
-2. Đăng nhập bằng **admin gốc** (không phải Supervisor), vào **Quản trị → Module Loader**, tải file zip lên rồi bấm **Install**.
-3. Kiểm tra trong **Quản trị → Role Management** đã có Role **Supervisor**. Nếu chưa có, tạo role tên đúng `Supervisor`; phần quyền để mặc định.
-4. Tạo hoặc sửa user, chọn **Loại người dùng = Supervisor**. Với user admin có sẵn, chỉ cần gán Role Supervisor.
+## Installation
+1. Download `SupervisorGuard_x.y.z.zip` from [Releases](../../releases), or [build it](#building-from-source).
+2. Log in as a **regular administrator** (not a supervisor) and go to **Admin → Module Loader**. Upload the zip, then click **Install**.
+3. In **Admin → Role Management**, check that the **Supervisor** role exists. If it does not, create a role named exactly `Supervisor` and leave its permissions at their defaults.
+4. Create or edit a user and set **User Type = Supervisor**. For an existing administrator, you can simply add them to the Supervisor role.
 
-> Nâng cấp lên bản mới: gỡ bản cũ trong Module Loader rồi cài bản mới. Role và các user đã gán vẫn giữ nguyên.
+> **Upgrading:** uninstall the old version in Module Loader, then install the new one. The role and its members are kept.
 
-## Gỡ cài đặt
-Vào **Quản trị → Module Loader → Uninstall**. Các file, hook và phần lọc trang Quản trị được xóa. Role "Supervisor" được giữ lại; muốn thì xóa bằng tay.
+## Uninstalling
+**Admin → Module Loader → Uninstall**. Files, hooks, language strings and the Admin page filter are removed. The "Supervisor" role is kept; delete it manually if you no longer need it.
 
-## Tùy chỉnh
+## Customisation
 
-| Muốn thay đổi | Sửa ở đâu |
+| To change | Edit |
 |---|---|
-| Tên Role dùng để nhận diện Supervisor | Thêm vào `config_override.php`: `$sugar_config['supervisor_role_name'] = 'Tên role';` |
-| Nhóm hoặc mục bị ẩn trên trang Quản trị | `SupervisorGuard::$hiddenGroups`, `SupervisorGuard::$hiddenItems` |
-| Module hoặc action bị chặn qua URL | `$blockedModules`, `$blockedAdminActionRegex`, `$blockedModuleActions` |
-| Cách nhận diện Supervisor (ví dụ dùng custom field) | Hàm `SupervisorGuard::isSupervisorId()` |
+| The role name used to identify supervisors | `config_override.php`: `$sugar_config['supervisor_role_name'] = 'My role';` |
+| Hidden Admin page groups / items | `SupervisorGuard::$hiddenGroups`, `SupervisorGuard::$hiddenItems` |
+| Modules / actions blocked by URL | `$blockedModules`, `$blockedAdminActionRegex`, `$blockedModuleActions` |
+| How supervisors are identified (e.g. a custom field) | `SupervisorGuard::isSupervisorId()` |
+| Messages | `files/language/<lang>.lang.php` |
 
-Tất cả nằm trong `files/custom/include/SupervisorGuard/SupervisorGuard.php`. Sửa xong thì build lại gói và cài lại.
+Code lives in `files/custom/include/SupervisorGuard/SupervisorGuard.php`. Rebuild and reinstall the package after editing.
 
-## Cách hoạt động
+### Adding a language
+1. Copy `files/language/en_us.lang.php` to `files/language/<lang>.lang.php` (e.g. `de_DE`) and translate the values.
+2. Add a line to the `language` section of `manifest.php`:
+   ```php
+   ['from' => '<basepath>/files/language/de_DE.lang.php', 'to_module' => 'application', 'language' => 'de_DE'],
+   ```
+3. Rebuild the package. Pull requests with new translations are welcome.
 
-| Thành phần | Hook / extension | Việc làm |
+## How it works
+
+| Component | Hook / extension | What it does |
 |---|---|---|
-| Lọc trang Quản trị | Extension `Administration` (`administration.ext.php`) | Bỏ các nhóm và mục khỏi `$admin_group_header` |
-| Chặn URL, đổi loại user | Application hook `after_session_start` | Kiểm tra `module`/`action`; đổi `UserType=SGT_Supervisor` thành `Administrator` trước khi lưu |
-| Bảo vệ admin | `Users`/`Employees` `before_save`, `before_delete` | Chặn tạo, nâng, sửa, xóa admin |
-| Bảo vệ Role | `ACLRoles` `before_save`, `before_delete`; `Users`/`ACLRoles` `before_relationship_delete` | Chặn sửa, xóa Role và gỡ user khỏi Role |
-| Dropdown Supervisor | Application hook `after_ui_frame` | Chèn option vào `select#UserType` trên Users EditView |
-| Gán, gỡ Role | `Users` `after_save` | Đồng bộ Role Supervisor theo loại user đã chọn |
+| Admin page filter | `Administration` extension (`administration.ext.php`) | Removes groups and items from `$admin_group_header` |
+| URL guard, user type mapping | Application hook `after_session_start` | Checks `module`/`action`; maps `UserType=SGT_Supervisor` to `Administrator` before the user is saved |
+| Administrator protection | `Users`/`Employees` `before_save`, `before_delete` | Blocks creating, promoting, editing, deleting administrators |
+| Role protection | `ACLRoles` `before_save`, `before_delete`; `Users`/`ACLRoles` `before_relationship_delete` | Blocks editing or deleting the role and removing members |
+| Supervisor dropdown option | Application hook `after_ui_frame` | Adds the option to `select#UserType` on Users EditView |
+| Role sync | `Users` `after_save` | Adds or removes the Supervisor role according to the chosen user type |
+| Messages | Application language extension | `LBL_SG_*` strings in `app_strings` |
 
-Gói không sửa file core nào của SuiteCRM; mọi thứ nằm trong `custom/`.
+No SuiteCRM core file is modified; everything is installed under `custom/`.
 
-## Hạn chế đã biết
-- Supervisor vẫn là admin, nên **xem và sửa được mọi bản ghi dữ liệu** của mọi module, vì ACL dữ liệu không áp dụng cho admin. Gói chỉ giới hạn công cụ quản trị và tài khoản admin.
-- Trang chi tiết và danh sách user vẫn hiển thị loại người dùng của Supervisor là "Administrator". Chỉ form tạo/sửa user hiện "Supervisor".
-- Option Supervisor không được chèn khi form sửa user mở bằng Ajax UI (`ajax_load=1`).
-- Trang trắng ngay sau đăng nhập, nếu có, là lỗi của hệ thống hoặc của tùy biến khác, không do gói này gây ra. Bấm F5 là vào được.
+## Known limitations
+- Supervisors are still administrators, so they **can view and edit every data record** in every module: record-level ACL does not apply to administrators. This package only restricts administration tools and administrator accounts.
+- The user detail and list views still show a supervisor's type as "Administrator". Only the edit form shows "Supervisor".
+- The Supervisor option is not injected when the user edit form is opened through the Ajax UI (`ajax_load=1`).
 
-## Build gói từ mã nguồn
+## Building from source
 ```bash
-./build.sh          # tạo dist/SupervisorGuard_<version>.zip theo version trong manifest.php
+./build.sh          # creates dist/SupervisorGuard_<version>.zip using the version in manifest.php
 ```
 
-## Cấu trúc thư mục
+## Project layout
 ```
-manifest.php                                   # khai báo gói cho Module Loader
-scripts/post_install.php                       # tạo Role "Supervisor" khi cài
-files/custom/include/SupervisorGuard/SupervisorGuard.php   # toàn bộ logic
-files/admin/zz_supervisor_filter.php           # extension lọc trang Quản trị
-build.sh                                       # đóng gói zip
+manifest.php                                              # Module Loader manifest
+scripts/post_install.php                                  # creates the "Supervisor" role
+files/custom/include/SupervisorGuard/SupervisorGuard.php  # all logic
+files/admin/zz_supervisor_filter.php                      # Admin page filter extension
+files/language/*.lang.php                                 # translations
+build.sh                                                  # packaging script
 ```
 
-## Đóng góp
-Hoan nghênh issue và pull request. Khi báo lỗi, vui lòng ghi rõ phiên bản SuiteCRM, phiên bản PHP và các dòng liên quan trong `suitecrm.log` hoặc error log của PHP.
+## Contributing
+Issues and pull requests are welcome. When reporting a bug, please include your SuiteCRM and PHP versions and the related lines from `suitecrm.log` or the PHP error log.
 
-## Giấy phép
-Phát hành theo [GNU AGPL v3.0](LICENSE), cùng giấy phép với SuiteCRM.
+## License
+Released under the [GNU AGPL v3.0](LICENSE), the same license as SuiteCRM.
 
 © 2026 Trần Hoàng Bảo

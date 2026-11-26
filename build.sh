@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Đóng gói Supervisor Guard thành file zip cài qua Module Loader.
+# Build the Supervisor Guard Module Loader zip.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -12,5 +12,5 @@ done
 
 mkdir -p dist
 rm -f "$OUT"
-zip -qr "$OUT" manifest.php scripts files README.md CHANGELOG.md
-echo "Đã tạo $OUT"
+zip -qr "$OUT" manifest.php scripts files README.md README.vi.md CHANGELOG.md LICENSE
+echo "Built $OUT"
